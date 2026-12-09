@@ -1,0 +1,33 @@
+# Search both 64-bit and 32-bit uninstall registry hives for GlobalProtect
+$uninstallKeys = @(
+    "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+    "HKLM:\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+)
+
+$gpApps = Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "*GlobalProtect*" }
+
+if (-not $gpApps) {
+    Write-Output "GlobalProtect is not installed."
+    exit 0
+}
+
+foreach ($app in $gpApps) {
+    Write-Output "Uninstalling $($app.DisplayName)..."
+    
+    # Handle standard MSI installations
+    if ($app.UninstallString -match "\{[A-F0-9-]+\}") {
+        $productCode = $matches[0]
+        Start-Process "msiexec.exe" -ArgumentList "/x $productCode /qn /norestart" -Wait
+    }
+    # Handle EXE-based installations
+    elseif ($app.UninstallString) {
+        $exePath = $app.UninstallString -replace '"', ''
+        Start-Process $exePath -ArgumentList "/S" -Wait
+    }
+}
+
+# Clean up leftover directories if they remain
+Remove-Item -Path "C:\Program Files\Palo Alto Networks\GlobalProtect" -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$env:LOCALAPPDATA\Palo Alto Networks\GlobalProtect" -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Output "Uninstallation complete. A system reboot is recommended."
